@@ -1,5 +1,12 @@
-const CACHE = "dividebem-v4";
-const ASSETS = ["/", "/manifest.json", "/logo-dividebem.png", "/icon-192.png", "/icon-512.png", "/privacy"];
+const CACHE = "dividebem-v5";
+const ASSETS = [
+  "/",
+  "/manifest.json",
+  "/logo-dividebem.png",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/privacy"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
