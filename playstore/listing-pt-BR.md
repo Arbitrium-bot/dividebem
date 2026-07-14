@@ -32,10 +32,10 @@ Finanças
 despesas, divisão de contas, casa compartilhada, financeiro pessoal, contas em grupo, orçamento doméstico
 
 ## Política de privacidade
-https://atelier-inove-financeiro.onrender.com/privacy
+https://dividebem.onrender.com/privacy
 
 ## URL do app
-https://atelier-inove-financeiro.onrender.com
+https://dividebem.onrender.com
 
 ## Nome do pacote Android
 com.dividebem.app

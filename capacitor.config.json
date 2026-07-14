@@ -3,7 +3,7 @@
   "appName": "DivideBem",
   "webDir": "www",
   "server": {
-    "url": "https://atelier-inove-financeiro.onrender.com",
+    "url": "https://dividebem.onrender.com",
     "cleartext": false
   },
   "android": {

@@ -1,11 +1,11 @@
 services:
   - type: web
-    name: atelier-inove-financeiro
+    name: dividebem
     env: python
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn server:app --bind 0.0.0.0:$PORT
     disk:
-      name: dados-financeiro
+      name: dados-dividebem
       mountPath: /var/data
       sizeGB: 1
     envVars:
