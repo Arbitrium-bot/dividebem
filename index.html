@@ -58,7 +58,7 @@
     .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
     .actions button { flex: 1; }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
     .tabs button { background: white; color: var(--muted); border: 1px solid var(--line); }
     .tabs button.active { background: var(--brand); color: white; border-color: var(--brand); }
     .tab { display: none; }
@@ -90,6 +90,11 @@
     .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--text); color: white; border-radius: 8px; padding: 12px 16px; opacity: 0; pointer-events: none; transition: .2s; z-index: 10; }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(-5px); }
     .brand-preview { width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; margin-bottom: 12px; }
+    .plan-box { border: 1px solid #cfe1dc; border-radius: 8px; padding: 14px; background: #fbfffd; display: grid; gap: 10px; }
+    .plan-box.premium { background: linear-gradient(160deg, #e8fbf5, #fff8e6); border-color: rgba(240,184,75,.55); }
+    .plan-price { font-size: 28px; font-weight: 950; color: var(--brand); }
+    .usage { height: 8px; border-radius: 999px; background: #e7efeb; overflow: hidden; }
+    .usage span { display: block; height: 100%; background: var(--brand-2); width: 0; }
     .hidden { display: none !important; }
     .auth-shell { min-height: 100vh; display: grid; place-items: center; padding: 18px; background: linear-gradient(160deg, #dff7f0, #f5f7f4 58%, #ffffff); }
     .auth-card { width: min(960px, 100%); display: grid; grid-template-columns: 1fr 390px; gap: 18px; align-items: stretch; }
@@ -152,6 +157,7 @@
           <button class="active" data-tab="expenseTab" type="button">Despesa</button>
           <button data-tab="peopleTab" type="button">Pessoas</button>
           <button data-tab="profileTab" type="button">Perfil</button>
+          <button data-tab="premiumTab" type="button">Premium</button>
         </div>
 
         <div class="tab active" id="expenseTab">
@@ -220,6 +226,27 @@
           </div>
           <p class="muted">Diferencial do DivideBem: grupos simples, fotos das pessoas, modelos prontos, resumo de acerto e uso tanto em casa quanto no trabalho.</p>
         </div>
+
+        <div class="tab" id="premiumTab">
+          <h2>DivideBem Premium</h2>
+          <div id="planStatus"></div>
+          <div class="two">
+            <div class="plan-box">
+              <h3>Gratis</h3>
+              <p class="plan-price">R$ 0</p>
+              <p class="muted">Para testar e controlar um grupo pequeno.</p>
+              <div id="freePlanFeatures"></div>
+            </div>
+            <div class="plan-box premium">
+              <h3>Premium</h3>
+              <p class="plan-price">R$ 9,90/mês</p>
+              <p class="muted">Ou R$ 79,90 por ano. Ideal para casa, trabalho, viagem e equipes.</p>
+              <div id="premiumPlanFeatures"></div>
+              <button id="upgradeBtn" type="button">Desbloquear Premium</button>
+            </div>
+          </div>
+          <p class="muted">A compra sera feita pelo Google Play. Nesta versao, o botao deixa o app preparado para ativarmos a assinatura assim que os produtos forem criados na Play Console.</p>
+        </div>
       </section>
 
       <section class="panel">
@@ -265,7 +292,13 @@
       const r = await fetch(url, { ...options, headers: { "Content-Type": "application/json", ...(options.headers||{}) }});
       const d = await r.json();
       if (r.status === 401 && d.auth_required) { showAuth(); throw new Error(d.error || "Faça login."); }
-      if(!r.ok) throw new Error(d.error || "Erro ao salvar");
+      if(!r.ok) {
+        if (d.upgrade_required && document.querySelector('[data-tab="premiumTab"]')) {
+          document.querySelector('[data-tab="premiumTab"]').click();
+          toast(d.error || "Recurso Premium.");
+        }
+        throw new Error(d.error || "Erro ao salvar");
+      }
       return d;
     };
     const readFile = (input, cb) => { const file = input.files?.[0]; if(!file) return; const reader = new FileReader(); reader.onload = () => cb(reader.result); reader.readAsDataURL(file); };
@@ -357,6 +390,7 @@
       renderSummary();
       renderDetails();
       renderExpenses();
+      renderPlan();
     }
 
     function renderProfile() {
@@ -417,6 +451,32 @@
         <div class="card"><span class="muted">A acertar</span><strong>${money.format(positive)}</strong></div>`;
     }
 
+    function renderPlan() {
+      const plan = state.data.plan || {};
+      const plans = plan.plans || {};
+      const free = plans.free || {};
+      const premium = plans.premium || {};
+      const usage = plan.usage || {};
+      const limits = plan.limits || {};
+      const current = plan.current === "premium" ? "Premium" : "Gratis";
+      const percent = (value, limit) => limit ? Math.min(100, Math.round((value / limit) * 100)) : 0;
+      const line = (label, value, limit) => `
+        <div>
+          <p class="muted">${label}: <strong>${value}${limit ? ` de ${limit}` : " ilimitado"}</strong></p>
+          ${limit ? `<div class="usage"><span style="width:${percent(value, limit)}%"></span></div>` : ""}
+        </div>`;
+      $("planStatus").innerHTML = `
+        <div class="plan-box ${plan.current === "premium" ? "premium" : ""}">
+          <h3>Plano atual: ${current}</h3>
+          ${line("Grupos", usage.groups || 0, limits.groups)}
+          ${line("Participantes", usage.members || 0, limits.members)}
+          ${line("Despesas neste mes", usage.expenses_month || 0, limits.expenses_month)}
+          <p class="muted">${limits.receipts ? "Fotos de comprovantes liberadas." : "Fotos de comprovantes fazem parte do Premium."}</p>
+        </div>`;
+      $("freePlanFeatures").innerHTML = `<ul>${(free.features || []).map(f => `<li>${f}</li>`).join("")}</ul>`;
+      $("premiumPlanFeatures").innerHTML = `<ul>${(premium.features || []).map(f => `<li>${f}</li>`).join("")}</ul>`;
+    }
+
     function renderDetails() {
       $("detailBox").classList.toggle("open", state.detail);
       const d = state.data, mm = memberMap();
@@ -470,6 +530,10 @@
     $("detailBtn").onclick = () => { state.detail = !state.detail; renderDetails(); };
     $("clearFilters").onclick = async () => { state.filters = { month: new Date().toISOString().slice(0,7), q:"", date:"", group:"", member:"", status:"" }; await load(); };
     $("exportBtn").onclick = () => { const p = new URLSearchParams(state.filters); window.location.href = `/api/export.csv?${p}`; };
+    $("upgradeBtn").onclick = () => {
+      toast("Premium pronto para ativar pela Google Play Billing.");
+      alert("O DivideBem Premium custara R$ 9,90 por mes ou R$ 79,90 por ano. A compra real sera liberada assim que os produtos forem criados na Play Console.");
+    };
     $("whatsappBtn").onclick = () => {
       const lines = ["Resumo DivideBem", `Total: ${money.format(state.data.grand_total)}`, ...state.data.members.map(m => `${m.name}: deve ${money.format(state.data.totals[m.id]||0)} · saldo ${money.format(state.data.balances[m.id]||0)}`)];
       window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");

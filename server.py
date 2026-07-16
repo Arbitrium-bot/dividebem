@@ -52,6 +52,51 @@ LEGACY_LAB_TEMPLATES = {
 }
 
 
+PLANS = {
+    "free": {
+        "name": "Gratis",
+        "price_monthly": 0,
+        "price_yearly": 0,
+        "max_groups": 1,
+        "max_members": 5,
+        "max_expenses_month": 20,
+        "receipts": False,
+        "exports": True,
+        "whatsapp": True,
+        "features": [
+            "1 grupo ativo",
+            "5 participantes",
+            "20 despesas por mes",
+            "Resumo para WhatsApp",
+            "Exportacao CSV",
+        ],
+    },
+    "premium": {
+        "name": "Premium",
+        "price_monthly": 9.90,
+        "price_yearly": 79.90,
+        "product_monthly": "dividebem_premium_monthly",
+        "product_yearly": "dividebem_premium_yearly",
+        "max_groups": None,
+        "max_members": None,
+        "max_expenses_month": None,
+        "receipts": True,
+        "exports": True,
+        "whatsapp": True,
+        "features": [
+            "Grupos ilimitados",
+            "Participantes ilimitados",
+            "Despesas ilimitadas",
+            "Fotos de comprovantes",
+            "Debitos e creditos por pessoa",
+            "Relatorio detalhado",
+            "Historico por mes",
+            "Modelos prontos",
+        ],
+    },
+}
+
+
 def now_iso():
     return datetime.now().replace(microsecond=0).isoformat()
 
@@ -148,6 +193,12 @@ def seed_db():
             "photo": "",
             "created_at": now_iso(),
         },
+        "subscription": {
+            "plan": "free",
+            "status": "active",
+            "billing_provider": "google_play",
+            "updated_at": now_iso(),
+        },
         "groups": [{
             "id": group_id,
             "name": "Minha casa",
@@ -170,6 +221,13 @@ def migrate(data):
     data["app"]["name"] = "DivideBem"
     data["app"]["tagline"] = "Contas claras em casa e no trabalho"
     data.setdefault("profile", {"name": "", "phone": "", "photo": "", "created_at": now_iso()})
+    data.setdefault("subscription", {"plan": "free", "status": "active", "billing_provider": "google_play", "updated_at": now_iso()})
+    if data["subscription"].get("plan") not in PLANS:
+        data["subscription"]["plan"] = "free"
+        changed = True
+    data["subscription"].setdefault("status", "active")
+    data["subscription"].setdefault("billing_provider", "google_play")
+    data["subscription"].setdefault("updated_at", now_iso())
     data.setdefault("members", [])
     data.setdefault("expenses", [])
     data.setdefault("templates", [])
@@ -330,6 +388,52 @@ def filtered(expenses, args):
     return out
 
 
+def plan_key(data):
+    plan = data.get("subscription", {}).get("plan", "free")
+    return plan if plan in PLANS else "free"
+
+
+def is_premium(data):
+    return plan_key(data) == "premium"
+
+
+def current_month():
+    return date.today().isoformat()[:7]
+
+
+def monthly_expense_count(data, month=None):
+    month = month or current_month()
+    return sum(1 for expense in data.get("expenses", []) if str(expense.get("date", "")).startswith(month))
+
+
+def plan_status(data):
+    key = plan_key(data)
+    plan = PLANS[key]
+    usage = {
+        "groups": len(data.get("groups", [])),
+        "members": len([m for m in data.get("members", []) if m.get("active", True)]),
+        "expenses_month": monthly_expense_count(data),
+    }
+    return {
+        "current": key,
+        "subscription": data.get("subscription", {}),
+        "plans": PLANS,
+        "usage": usage,
+        "limits": {
+            "groups": plan.get("max_groups"),
+            "members": plan.get("max_members"),
+            "expenses_month": plan.get("max_expenses_month"),
+            "receipts": plan.get("receipts"),
+        },
+        "premium_ready": False,
+        "premium_message": "Assinatura Premium sera ativada pela cobranca do Google Play.",
+    }
+
+
+def limit_error(message):
+    return jsonify({"error": message, "upgrade_required": True, "plans": PLANS}), 402
+
+
 def dashboard(data, args=None):
     args = args or {}
     members = by_id(data["members"])
@@ -349,6 +453,7 @@ def dashboard(data, args=None):
         "groups": data["groups"],
         "members": data["members"],
         "expenses": expenses,
+        "plan": plan_status(data),
         "templates": sorted(data["templates"], key=str.casefold),
         "categories": sorted(data["categories"], key=str.casefold),
         "totals": totals,
@@ -446,6 +551,11 @@ def api_dashboard():
     return jsonify(dashboard(load_db(), request.args))
 
 
+@app.get("/api/plans")
+def api_plans():
+    return jsonify({"plans": PLANS})
+
+
 @app.patch("/api/profile")
 @login_required
 def update_profile():
@@ -463,6 +573,9 @@ def update_profile():
 def create_group():
     data = load_db()
     payload = request.get_json(force=True)
+    free_limit = PLANS["free"]["max_groups"]
+    if not is_premium(data) and free_limit is not None and len(data["groups"]) >= free_limit:
+        return limit_error("O plano gratis permite 1 grupo. Ative o Premium para criar grupos ilimitados.")
     group = {
         "id": new_id(),
         "name": norm(payload.get("name")) or "Novo grupo",
@@ -483,6 +596,10 @@ def create_member():
     name = norm(payload.get("name"))
     if not name:
         return jsonify({"error": "Nome do participante é obrigatório."}), 400
+    free_limit = PLANS["free"]["max_members"]
+    active_members = len([m for m in data["members"] if m.get("active", True)])
+    if not is_premium(data) and free_limit is not None and active_members >= free_limit:
+        return limit_error("O plano gratis permite 5 participantes. Ative o Premium para participantes ilimitados.")
     member = {
         "id": new_id(),
         "name": name,
@@ -527,13 +644,19 @@ def create_expense():
         return jsonify({"error": "Nome da despesa é obrigatório."}), 400
     if not participants:
         return jsonify({"error": "Selecione pelo menos um participante."}), 400
+    expense_date = payload.get("date") or date.today().isoformat()
+    free_limit = PLANS["free"]["max_expenses_month"]
+    if not is_premium(data) and free_limit is not None and monthly_expense_count(data, expense_date[:7]) >= free_limit:
+        return limit_error("O plano gratis permite 20 despesas por mes. Ative o Premium para despesas ilimitadas.")
+    if not is_premium(data) and payload.get("receipt"):
+        return limit_error("Fotos de comprovantes fazem parte do DivideBem Premium.")
     expense = {
         "id": new_id(),
         "group_id": payload.get("group_id") or data["groups"][0]["id"],
         "name": name,
         "category": payload.get("category") or "Outros",
         "amount": as_float(money(payload.get("amount"))),
-        "date": payload.get("date") or date.today().isoformat(),
+        "date": expense_date,
         "due_date": payload.get("due_date") or "",
         "paid_by": payload.get("paid_by") or "",
         "participants": participants,
@@ -562,6 +685,8 @@ def update_expense(expense_id):
     if not expense:
         return jsonify({"error": "Despesa não encontrada."}), 404
     payload = request.get_json(force=True)
+    if not is_premium(data) and payload.get("receipt") and payload.get("receipt") != expense.get("receipt"):
+        return limit_error("Fotos de comprovantes fazem parte do DivideBem Premium.")
     for key in ["group_id", "name", "category", "date", "due_date", "paid_by", "split_mode", "status", "notes", "receipt"]:
         if key in payload:
             expense[key] = payload[key]
