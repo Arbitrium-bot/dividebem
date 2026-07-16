@@ -426,6 +426,20 @@ def auth_logout():
     return jsonify({"authenticated": False})
 
 
+@app.delete("/api/auth/account")
+@login_required
+def delete_account():
+    user = current_user()
+    users_db = load_users()
+    users_db["users"] = [item for item in users_db["users"] if item["id"] != user["id"]]
+    save_users(users_db)
+    path = user_db_path(user["id"])
+    if path.exists():
+        path.unlink()
+    session.clear()
+    return jsonify({"authenticated": False, "deleted": True})
+
+
 @app.get("/api/dashboard")
 @login_required
 def api_dashboard():

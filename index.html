@@ -213,6 +213,11 @@
             <label>Foto de perfil<input id="profilePhoto" type="file" accept="image/*"></label>
             <button type="submit">Salvar perfil</button>
           </form>
+          <div class="panel" style="box-shadow:none;background:#fffafa;border-color:rgba(194,65,65,.24);margin-top:14px">
+            <h2>Privacidade</h2>
+            <p class="muted">Voce pode excluir sua conta e todos os dados cadastrados no DivideBem.</p>
+            <button class="danger" id="deleteAccountBtn" type="button">Excluir minha conta</button>
+          </div>
           <p class="muted">Diferencial do DivideBem: grupos simples, fotos das pessoas, modelos prontos, resumo de acerto e uso tanto em casa quanto no trabalho.</p>
         </div>
       </section>
@@ -495,6 +500,17 @@
       state.selected = new Set();
       $("authForm").reset();
       showAuth();
+    };
+    $("deleteAccountBtn").onclick = async () => {
+      const ok = confirm("Excluir sua conta e todos os dados cadastrados? Esta acao nao pode ser desfeita.");
+      if (!ok) return;
+      await api("/api/auth/account", { method: "DELETE", body: "{}" });
+      state.user = null;
+      state.data = null;
+      state.selected = new Set();
+      $("authForm").reset();
+      showAuth();
+      toast("Conta excluida.");
     };
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/service-worker.js").catch(()=>{});
     initProsperityPlayer();
